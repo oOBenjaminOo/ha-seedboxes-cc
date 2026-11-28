@@ -53,7 +53,7 @@ cards:
         primary: Stockage
         secondary: >-
           {{ states('sensor.seedboxes_cc_votre_id_espace_disque_utilise') |
-          replace('.', ',') }} Go utilisés sur {{
+          replace('.', ',') }} Go / {{
           (states('sensor.seedboxes_cc_votre_id_capacite_du_disque') | float(0) /
           1000) | round(2) | string | regex_replace('\\.0+$', '') | replace('.',
           ',') }} To
@@ -77,7 +77,7 @@ cards:
         secondary: >-
           {% set quota = 'sensor.seedboxes_cc_votre_id_quota_maximal_de_trafic_mensuel' %}
           {% if has_value(entity) and has_value(quota) %}
-            {{ states(entity, rounded=True, with_unit=True) | replace('.', ',') }} utilisés sur {{ states(quota, rounded=True, with_unit=True) | replace('.', ',') }}
+            {{ states(entity, rounded=True, with_unit=True) | replace('GiB', 'Gio') | replace('GB', 'Go') | replace('.', ',') }} / {{ states(quota, rounded=True, with_unit=True) | regex_replace('[.,]0+(?=\s|$)', '') | replace('TiB', 'Tio') | replace('TB', 'To') | replace('.', ',') }}
           {% else %}
             Quota indisponible
           {% endif %}
