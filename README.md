@@ -10,7 +10,7 @@
 A custom Home Assistant integration that retrieves information and statistics
 from the current [Seedboxes.cc](https://www.seedboxes.cc/) dashboard.
 
-[Guide en français](#guide-en-français)
+[Guide en français](#guide-en-français) · [Changelog / Historique des versions](CHANGELOG.md)
 
 > [!IMPORTANT]
 > Home Assistant 2026.7.0 or newer is required.
