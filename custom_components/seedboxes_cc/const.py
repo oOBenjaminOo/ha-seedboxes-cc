@@ -4,7 +4,7 @@ from homeassistant.const import Platform
 
 NAME = "Seedboxes.cc"
 DOMAIN = "seedboxes_cc"
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 
 CONFIG_ENTRY_VERSION = 5
 CONFIG_ENTRY_MINOR_VERSION = 2

@@ -1,85 +1,229 @@
-# Seedboxes.cc Mushroom dashboard card
-#
-# Requirements:
-# - Mushroom cards installed from HACS
-# - replace every occurrence of "votre_id" with the seedbox ID used in your
-#   Home Assistant entity IDs
-# - if an entity was renamed or includes an area prefix, replace the complete
-#   entity ID with the one shown in Developer Tools > States
+# Replace votre_id and match the full entity IDs in Developer Tools > States.
+# The optional qBittorrent section uses entities from the qBittorrent integration.
 
 type: vertical-stack
 cards:
+  - type: custom:mushroom-title-card
+    title: '{{ device_attr(''sensor.seedboxes_cc_votre_id_statut'', ''name'') }}'
+    alignment: center
+  - type: horizontal-stack
+    cards:
+      - type: custom:mushroom-template-card
+        entity: sensor.seedboxes_cc_votre_id_statut
+        primary: ''
+        secondary: |-
+          Statut : {{ states('sensor.seedboxes_cc_votre_id_statut') }}
+          IP : {{ states('sensor.seedboxes_cc_votre_id_adresse_ip') }}
+        multiline_secondary: true
+        icon: mdi:server-network
+        icon_color: |-
+          {% if is_state('sensor.seedboxes_cc_votre_id_statut', 'Active') %}
+            green
+          {% elif is_state('sensor.seedboxes_cc_votre_id_statut', 'Updating') %}
+            orange
+          {% else %}
+            red
+          {% endif %}
+        fill_container: true
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: sensor.seedboxes_cc_votre_id_prochaine_echeance
+        primary: Facturation
+        secondary: >-
+          {% set due = states('sensor.seedboxes_cc_votre_id_prochaine_echeance') %} {%
+          set price = states('sensor.seedboxes_cc_votre_id_prix') | replace('.', ',')
+          %} {% set months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+          'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'] %} {%
+          if due not in ['unknown', 'unavailable', 'none', ''] %}
+            {% set parts = due.split('-') %}
+            {{ parts[2] | int }} {{ months[(parts[1] | int) - 1] }} {{ parts[0] }} - {{ price }} €
+          {% else %}
+            Date indisponible - {{ price }} €
+          {% endif %}
+        icon: mdi:calendar-clock
+        icon_color: purple
+        fill_container: true
+        tap_action:
+          action: more-info
+  - type: horizontal-stack
+    cards:
+      - type: custom:mushroom-template-card
+        entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
+        primary: Stockage
+        secondary: >-
+          {{ states('sensor.seedboxes_cc_votre_id_espace_disque_utilise') |
+          replace('.', ',') }} Go utilisés sur {{
+          (states('sensor.seedboxes_cc_votre_id_capacite_du_disque') | float(0) /
+          1000) | round(2) | string | regex_replace('\\.0+$', '') | replace('.',
+          ',') }} To
+        icon: mdi:harddisk
+        icon_color: >-
+          {% set used = states('sensor.seedboxes_cc_votre_id_occupation_du_disque')
+          | float(0) %} {% if used >= 90 %}
+            red
+          {% elif used >= 75 %}
+            orange
+          {% else %}
+            green
+          {% endif %}
+        multiline_secondary: true
+        fill_container: true
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: sensor.seedboxes_cc_votre_id_quota_de_trafic_mensuel
+        primary: Trafic d’envoi mensuel
+        secondary: >-
+          {% set quota = 'sensor.seedboxes_cc_votre_id_quota_maximal_de_trafic_mensuel' %}
+          {% if has_value(entity) and has_value(quota) %}
+            {{ states(entity, rounded=True, with_unit=True) | replace('.', ',') }} utilisés sur {{ states(quota, rounded=True, with_unit=True) | replace('.', ',') }}
+          {% else %}
+            Quota indisponible
+          {% endif %}
+        icon: mdi:upload-network
+        icon_color: blue
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+  - type: horizontal-stack
+    cards:
+      - type: gauge
+        entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
+        name: Occupation du disque
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          green: 0
+          yellow: 75
+          red: 90
+      - type: gauge
+        entity: sensor.seedboxes_cc_votre_id_utilisation_du_trafic_mensuel
+        name: Utilisation du quota d’envoi
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          green: 0
+          yellow: 75
+          red: 90
+  - type: custom:mushroom-title-card
+    title: qBittorrent
+    alignment: center
   - type: custom:mushroom-template-card
-    entity: sensor.seedboxes_cc_votre_id_statut
-    primary: Seedbox VOTRE_ID
+    entity: sensor.qbittorrent_tous_les_torrents
+    primary: Total des torrents
     secondary: >-
-      Statut : {{ states('sensor.seedboxes_cc_votre_id_statut') }} - IP : {{ states('sensor.seedboxes_cc_votre_id_adresse_ip') }}
-    icon: mdi:server-network
-    icon_color: >-
-      {% if is_state('sensor.seedboxes_cc_votre_id_statut', 'Active') %}
-        green
-      {% elif is_state('sensor.seedboxes_cc_votre_id_statut', 'Updating') %}
-        orange
-      {% else %}
-        red
-      {% endif %}
+      {{ states(entity) ~ ' torrents' if has_value(entity) else 'Indisponible' }}
+    icon: mdi:format-list-bulleted
+    icon_color: blue
     fill_container: true
     tap_action:
       action: more-info
-
-  - type: custom:mushroom-template-card
-    entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
-    primary: Stockage
-    secondary: >-
-      {{ states('sensor.seedboxes_cc_votre_id_espace_disque_utilise') }} GB utilisés sur {{ states('sensor.seedboxes_cc_votre_id_capacite_du_disque') }} GB - {{ states('sensor.seedboxes_cc_votre_id_occupation_du_disque') }} %
-    icon: mdi:harddisk
-    icon_color: >-
-      {% set used = states('sensor.seedboxes_cc_votre_id_occupation_du_disque') | float(0) %}
-      {% if used >= 90 %}
-        red
-      {% elif used >= 75 %}
-        orange
-      {% else %}
-        green
-      {% endif %}
-    multiline_secondary: true
-    fill_container: true
-    tap_action:
-      action: more-info
-
-  - type: gauge
-    entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
-    name: Occupation du disque
-    min: 0
-    max: 100
-    needle: true
-    severity:
-      green: 0
-      yellow: 75
-      red: 90
-
-  - type: sensor
-    entity: sensor.seedboxes_cc_votre_id_quota_de_trafic_mensuel
-    name: Trafic mensuel utilisé - 3 jours
-    graph: line
-    hours_to_show: 72
-    detail: 2
-
-  - type: custom:mushroom-template-card
-    entity: sensor.seedboxes_cc_votre_id_prochaine_echeance
-    primary: Facturation
-    secondary: >-
-      {% set due = states('sensor.seedboxes_cc_votre_id_prochaine_echeance') %}
-      {% set price = states('sensor.seedboxes_cc_votre_id_prix') | replace('.', ',') %}
-      {% set months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'] %}
-      {% if due not in ['unknown', 'unavailable', 'none', ''] %}
-        {% set parts = due.split('-') %}
-        {{ parts[2] | int }} {{ months[(parts[1] | int) - 1] }} {{ parts[0] }} - {{ price }} €
-      {% else %}
-        Date indisponible - {{ price }} €
-      {% endif %}
-    icon: mdi:calendar-clock
-    icon_color: purple
-    fill_container: true
-    tap_action:
-      action: more-info
+  - type: horizontal-stack
+    cards:
+      - type: custom:mushroom-template-card
+        entity: sensor.qbittorrent_vitesse_de_telechargement
+        primary: Téléchargement
+        secondary: |-
+          {% set value = states(entity) %} {% if not is_number(value) %}
+            Indisponible
+          {% else %}
+            {% set factors = {'B/s': 1, 'kB/s': 1000, 'KB/s': 1000, 'MB/s': 1000000, 'GB/s': 1000000000, 'TB/s': 1000000000000, 'KiB/s': 1024, 'MiB/s': 1048576, 'GiB/s': 1073741824} %}
+            {% set unit = state_attr(entity, 'unit_of_measurement') %}
+            {% if unit not in factors %}
+              {{ ('%.2f' | format(value | float)) | replace('.', ',') }} {{ unit or '' }}
+            {% else %}
+              {% set bytes = value | float * factors[unit] %}
+              {% if bytes >= 1000000000000 %}
+                {{ ('%.2f' | format(bytes / 1000000000000)) | replace('.', ',') }} To/s
+              {% elif bytes >= 1000000000 %}
+                {{ ('%.2f' | format(bytes / 1000000000)) | replace('.', ',') }} Go/s
+              {% elif bytes >= 1000000 %}
+                {{ ('%.2f' | format(bytes / 1000000)) | replace('.', ',') }} Mo/s
+              {% elif bytes >= 1000 %}
+                {{ ('%.2f' | format(bytes / 1000)) | replace('.', ',') }} ko/s
+              {% else %}
+                {{ ('%.2f' | format(bytes)) | replace('.', ',') }} o/s
+              {% endif %}
+            {% endif %}
+          {% endif %}
+        icon: mdi:download
+        icon_color: green
+        layout: horizontal
+        fill_container: true
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: sensor.qbittorrent_vitesse_de_telechargement_montant
+        primary: Envoi
+        secondary: |-
+          {% set value = states(entity) %} {% if not is_number(value) %}
+            Indisponible
+          {% else %}
+            {% set factors = {'B/s': 1, 'kB/s': 1000, 'KB/s': 1000, 'MB/s': 1000000, 'GB/s': 1000000000, 'TB/s': 1000000000000, 'KiB/s': 1024, 'MiB/s': 1048576, 'GiB/s': 1073741824} %}
+            {% set unit = state_attr(entity, 'unit_of_measurement') %}
+            {% if unit not in factors %}
+              {{ ('%.2f' | format(value | float)) | replace('.', ',') }} {{ unit or '' }}
+            {% else %}
+              {% set bytes = value | float * factors[unit] %}
+              {% if bytes >= 1000000000000 %}
+                {{ ('%.2f' | format(bytes / 1000000000000)) | replace('.', ',') }} To/s
+              {% elif bytes >= 1000000000 %}
+                {{ ('%.2f' | format(bytes / 1000000000)) | replace('.', ',') }} Go/s
+              {% elif bytes >= 1000000 %}
+                {{ ('%.2f' | format(bytes / 1000000)) | replace('.', ',') }} Mo/s
+              {% elif bytes >= 1000 %}
+                {{ ('%.2f' | format(bytes / 1000)) | replace('.', ',') }} ko/s
+              {% else %}
+                {{ ('%.2f' | format(bytes)) | replace('.', ',') }} o/s
+              {% endif %}
+            {% endif %}
+          {% endif %}
+        icon: mdi:upload
+        icon_color: blue
+        layout: horizontal
+        fill_container: true
+        multiline_secondary: true
+        tap_action:
+          action: more-info
+  - type: horizontal-stack
+    cards:
+      - type: custom:mushroom-template-card
+        entity: sensor.qbittorrent_torrents_actifs
+        primary: >-
+          Actifs{% if has_value(entity) %} : {{ states(entity) }}{% endif %}
+        secondary: >-
+          {{ '' if has_value(entity) else 'Indisponible' }}
+        icon: mdi:download-circle
+        icon_color: green
+        layout: horizontal
+        fill_container: true
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: sensor.qbittorrent_torrents_inactifs
+        primary: >-
+          Inactifs{% if has_value(entity) %} : {{ states(entity) }}{% endif %}
+        secondary: >-
+          {{ '' if has_value(entity) else 'Indisponible' }}
+        icon: mdi:pause-circle
+        icon_color: grey
+        layout: horizontal
+        fill_container: true
+        tap_action:
+          action: more-info
+      - type: custom:mushroom-template-card
+        entity: sensor.qbittorrent_torrents_suspendus
+        primary: >-
+          Suspendus{% if has_value(entity) %} : {{ states(entity) }}{% endif %}
+        secondary: >-
+          {{ '' if has_value(entity) else 'Indisponible' }}
+        icon: mdi:stop-circle
+        icon_color: orange
+        layout: horizontal
+        fill_container: true
+        tap_action:
+          action: more-info

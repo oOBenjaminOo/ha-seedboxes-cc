@@ -26,7 +26,7 @@ The integration provides sensors for:
 - status;
 - free and used disk space;
 - disk usage percentage and capacity;
-- monthly traffic allowance;
+- monthly upload traffic used, quota and percentage used when a quota applies;
 - server IP address;
 - next payment date and price.
 
@@ -180,8 +180,8 @@ value.
 
 A ready-to-use Lovelace example is available in
 [`examples/mushroom-card.yaml`](examples/mushroom-card.yaml). It displays the
-seedbox status and IP address, disk usage, a disk gauge, three days of traffic
-history, and a combined billing card with a readable French date.
+seedbox status and IP address, billing, and side-by-side disk and monthly upload
+quota gauges. The optional qBittorrent section uses your qBittorrent entities.
 
 The example requires
 [Mushroom cards](https://github.com/piitaya/lovelace-mushroom), which can be
@@ -315,9 +315,9 @@ demandent encore un cookie manuel à l’expiration de leur session.
 
 Un exemple Lovelace prêt à adapter est fourni dans
 [`examples/mushroom-card.yaml`](examples/mushroom-card.yaml). Il affiche le
-statut et l’adresse IP, le stockage, une jauge d’occupation, l’historique du
-trafic sur trois jours et une tuile de facturation avec la date écrite en
-français.
+statut et l’adresse IP, la facturation et deux jauges côte à côte pour le
+stockage et le quota mensuel d’envoi. La section qBittorrent facultative utilise
+vos entités qBittorrent.
 
 Cette carte nécessite
 [Mushroom](https://github.com/piitaya/lovelace-mushroom), à installer depuis la
