@@ -48,66 +48,42 @@ cards:
           action: more-info
   - type: horizontal-stack
     cards:
-      - type: custom:mushroom-template-card
-        entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
-        primary: Stockage
-        secondary: >-
-          {{ states('sensor.seedboxes_cc_votre_id_espace_disque_utilise') |
-          replace('.', ',') }} Go / {{
-          (states('sensor.seedboxes_cc_votre_id_capacite_du_disque') | float(0) /
-          1000) | round(2) | string | regex_replace('\\.0+$', '') | replace('.',
-          ',') }} To
-        icon: mdi:harddisk
-        icon_color: >-
-          {% set used = states('sensor.seedboxes_cc_votre_id_occupation_du_disque')
-          | float(0) %} {% if used >= 90 %}
-            red
-          {% elif used >= 75 %}
-            orange
-          {% else %}
-            green
-          {% endif %}
-        multiline_secondary: true
-        fill_container: true
-        tap_action:
-          action: more-info
-      - type: custom:mushroom-template-card
-        entity: sensor.seedboxes_cc_votre_id_quota_de_trafic_mensuel
-        primary: Trafic d’envoi mensuel
-        secondary: >-
-          {% set quota = 'sensor.seedboxes_cc_votre_id_quota_maximal_de_trafic_mensuel' %}
-          {% if has_value(entity) and has_value(quota) %}
-            {{ states(entity, rounded=True, with_unit=True) | replace('GiB', 'Gio') | replace('GB', 'Go') | replace('.', ',') }} / {{ states(quota, rounded=True, with_unit=True) | regex_replace('[.,]0+(?=\s|$)', '') | replace('TiB', 'Tio') | replace('TB', 'To') | replace('.', ',') }}
-          {% else %}
-            Quota indisponible
-          {% endif %}
-        icon: mdi:upload-network
-        icon_color: blue
-        multiline_secondary: true
-        tap_action:
-          action: more-info
-  - type: horizontal-stack
-    cards:
-      - type: gauge
-        entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
-        name: Occupation du disque
-        min: 0
-        max: 100
-        needle: true
-        severity:
-          green: 0
-          yellow: 75
-          red: 90
-      - type: gauge
-        entity: sensor.seedboxes_cc_votre_id_utilisation_du_trafic_mensuel
-        name: Utilisation du quota d’envoi
-        min: 0
-        max: 100
-        needle: true
-        severity:
-          green: 0
-          yellow: 75
-          red: 90
+      - type: vertical-stack
+        cards:
+          - type: gauge
+            entity: sensor.seedboxes_cc_votre_id_occupation_du_disque
+            name: Stockage
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 0
+              yellow: 75
+              red: 90
+          - type: markdown
+            text_only: true
+            content: >-
+              {% set used = states('sensor.seedboxes_cc_votre_id_espace_disque_utilise') %}
+              {% set total = states('sensor.seedboxes_cc_votre_id_capacite_du_disque') %}
+              <center>{% if is_number(used) and is_number(total) %}{{ used | replace('.', ',') }} Go / {{ (total | float / 1000) | round(2) | string | regex_replace('\.0+$', '') | replace('.', ',') }} To{% else %}Stockage indisponible{% endif %}</center>
+      - type: vertical-stack
+        cards:
+          - type: gauge
+            entity: sensor.seedboxes_cc_votre_id_utilisation_du_trafic_mensuel
+            name: Trafic d’envoi mensuel
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 0
+              yellow: 75
+              red: 90
+          - type: markdown
+            text_only: true
+            content: >-
+              {% set used = 'sensor.seedboxes_cc_votre_id_quota_de_trafic_mensuel' %}
+              {% set quota = 'sensor.seedboxes_cc_votre_id_quota_maximal_de_trafic_mensuel' %}
+              <center>{% if has_value(used) and has_value(quota) %}{{ states(used, rounded=True, with_unit=True) | replace('GiB', 'Gio') | replace('GB', 'Go') | replace('.', ',') }} / {{ states(quota, rounded=True, with_unit=True) | regex_replace('[.,]0+(?=\s|$)', '') | replace('TiB', 'Tio') | replace('TB', 'To') | replace('.', ',') }}{% else %}Quota indisponible{% endif %}</center>
   - type: custom:mushroom-title-card
     title: qBittorrent
     alignment: center
