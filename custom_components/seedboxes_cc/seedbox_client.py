@@ -10,6 +10,7 @@ from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
+from math import isfinite
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -23,6 +24,8 @@ from .const import (
     NAME_DISK_SIZE,
     NAME_IP_ADDRESS,
     NAME_MONTHLY_TRAFFIC,
+    NAME_MONTHLY_TRAFFIC_QUOTA,
+    NAME_MONTHLY_TRAFFIC_USED_PCT,
     NAME_NEXT_DUE,
     NAME_PRICE,
     NAME_STATUS,
@@ -37,6 +40,8 @@ ALLOWED_LOGIN_HOSTS = {"www.seedboxes.cc", GATEKEEPER_HOST}
 AUTH_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 SESSION_EXPIRED_STATUSES = AUTH_REDIRECT_STATUSES | {401, 403}
 MAX_LOGIN_REDIRECTS = 8
+MIB_PER_GIB = 1024
+MIB_PER_TIB = MIB_PER_GIB**2
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,6 +64,32 @@ class SeedboxDiscoveryError(SeedboxDataError):
 
 class SeedboxBrowserVerificationRequired(SeedboxDataError):
     """Raised when browser verification prevents automatic authentication."""
+
+
+def _nonnegative_number(value: Any) -> float | None:
+    """Parse a finite, nonnegative measurement if one was supplied."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if isfinite(number) and number >= 0 else None
+
+
+def _monthly_traffic_data(current_mib: Any, limit_tib: Any) -> dict[str, float | None]:
+    """Return usage in GiB, a positive quota in TiB, and its percentage used."""
+    used = _nonnegative_number(current_mib)
+    quota = _nonnegative_number(limit_tib) or None
+    return {
+        NAME_MONTHLY_TRAFFIC: round(used / MIB_PER_GIB, 2) if used is not None else None,
+        NAME_MONTHLY_TRAFFIC_QUOTA: quota,
+        NAME_MONTHLY_TRAFFIC_USED_PCT: (
+            round(used / MIB_PER_TIB / quota * 100, 2)
+            if used is not None and quota is not None
+            else None
+        ),
+    }
 
 
 def _billing_value(details: dict[str, Any], *keys: str) -> Any:
@@ -311,7 +342,7 @@ class SeedboxClient:
                 NAME_DISK_QUOTA_FREE: disk_free,
                 NAME_DISK_QUOTA_USED: disk_used,
                 NAME_DISK_QUOTA_USED_PCT: disk_used_pct,
-                NAME_MONTHLY_TRAFFIC: float(details.get("monthly_traffic") or 0) * 1000,
+                **_monthly_traffic_data(None, details.get("monthly_traffic")),
                 NAME_DISK_SIZE: disk_size,
                 NAME_IP_ADDRESS: server.get("ip"),
                 NAME_NEXT_DUE: next_due,
@@ -777,7 +808,10 @@ class SessionCookieSeedboxClient:
             )
 
         disk_size = float(self._extract_number(html, "diskSpaceLimit"))
-        traffic_raw = float(self._extract_number(html, "currentMonthTraffic"))
+        monthly_traffic = _monthly_traffic_data(
+            self._extract_optional_number(html, "currentMonthTraffic"),
+            self._extract_optional_number(html, "monthlyTrafficQuota"),
+        )
         metrics = re.findall(
             r'\\"diskspace\\":(\d+),\\"traffic\\":(\d+)',
             html,
@@ -795,7 +829,7 @@ class SessionCookieSeedboxClient:
                 NAME_DISK_QUOTA_FREE: disk_free_gb,
                 NAME_DISK_QUOTA_USED: disk_used_gb,
                 NAME_DISK_QUOTA_USED_PCT: disk_used_pct,
-                NAME_MONTHLY_TRAFFIC: round(traffic_raw / 1024, 2),
+                **monthly_traffic,
                 NAME_DISK_SIZE: disk_size,
                 NAME_IP_ADDRESS: self._extract_table_value(html, "Server IP"),
                 NAME_NEXT_DUE: _parse_next_due(
@@ -931,14 +965,19 @@ class SessionCookieSeedboxClient:
         return has_login_form or has_browser_challenge
 
     @staticmethod
-    def _extract_number(html: str, key: str) -> str:
+    def _extract_optional_number(html: str, key: str) -> str | None:
         match = re.search(
-            rf'\\"{re.escape(key)}\\":(\d+(?:\.\d+)?)',
+            rf'\\"{re.escape(key)}\\"\s*:\s*(-?\d+(?:\.\d+)?)',
             html,
         )
-        if not match:
+        return match.group(1) if match else None
+
+    @classmethod
+    def _extract_number(cls, html: str, key: str) -> str:
+        value = cls._extract_optional_number(html, key)
+        if value is None:
             raise SeedboxDataError(f"Missing dashboard value: {key}")
-        return match.group(1)
+        return value
 
     @staticmethod
     def _extract_table_value(html: str, label: str) -> str:

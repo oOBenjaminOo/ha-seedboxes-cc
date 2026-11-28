@@ -22,6 +22,8 @@ SENSOR_NAMES = (
     "NAME_DISK_SIZE",
     "NAME_IP_ADDRESS",
     "NAME_MONTHLY_TRAFFIC",
+    "NAME_MONTHLY_TRAFFIC_QUOTA",
+    "NAME_MONTHLY_TRAFFIC_USED_PCT",
     "NAME_NEXT_DUE",
     "NAME_PRICE",
     "NAME_STATUS",
@@ -138,6 +140,29 @@ def dashboard_html(seedbox_id: str = "80414") -> str:
         r"\"children\":\"Price\"x\"children\":[\"€\",\"99.95\"]"
         r"\"children\":\"Status\"x\"children\":\"Active\""
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("extra_html", "expected_quota", "expected_percent"),
+    [
+        (r'\"monthlyTrafficQuota\":2\"packageModule\":\"docker\"', 2, 0.10),
+        (r'\"monthlyTrafficQuota\":0', None, None),
+        ("", None, None),
+    ],
+)
+async def test_dashboard_traffic_quota(
+    client_module, extra_html, expected_quota, expected_percent
+):
+    """Report a positive quota regardless of the plan's legacy module."""
+    session = FakeSession(FakeResponse(200, text=dashboard_html() + extra_html))
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "test-cookie")
+
+    data = (await client.async_get_data())["data"]
+
+    assert data["NAME_MONTHLY_TRAFFIC"] == 2
+    assert data["NAME_MONTHLY_TRAFFIC_QUOTA"] == expected_quota
+    assert data["NAME_MONTHLY_TRAFFIC_USED_PCT"] == expected_percent
 
 
 def test_billing_parsers_accept_dashboard_and_api_formats(client_module):
