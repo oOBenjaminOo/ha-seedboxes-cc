@@ -7,6 +7,8 @@ versioned section when the release is published.
 
 ## Unreleased
 
+## [2.0.4](https://github.com/oOBenjaminOo/ha-seedboxes-cc/releases/tag/v2.0.4) - 2026-12-18
+
 - Restore browser-cookie authentication after the dashboard switched from `seedboxId` to `productId` and stopped embedding disk telemetry in its HTML. Read current disk usage from the authenticated telemetry stream while preserving billing and monthly traffic values from the dashboard.
 - Recognize both identifier formats during telemetry discovery, keep existing entities and settings, and reject missing or invalid disk samples instead of reporting an empty disk.
 - Add this changelog and link to it from the README.
