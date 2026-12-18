@@ -7,6 +7,8 @@ versioned section when the release is published.
 
 ## Unreleased
 
+- Restore browser-cookie authentication after the dashboard switched from `seedboxId` to `productId` and stopped embedding disk telemetry in its HTML. Read current disk usage from the authenticated telemetry stream while preserving billing and monthly traffic values from the dashboard.
+- Recognize both identifier formats during telemetry discovery, keep existing entities and settings, and reject missing or invalid disk samples instead of reporting an empty disk.
 - Add this changelog and link to it from the README.
 
 ## [2.0.3](https://github.com/oOBenjaminOo/ha-seedboxes-cc/releases/tag/v2.0.3) - 2026-11-28
@@ -31,3 +33,4 @@ versioned section when the release is published.
 - Update authentication and discovery for the Seedboxes.cc dashboard, with a browser session fallback when automatic login is unavailable.
 - Migrate compatible existing Home Assistant configuration entries.
 - Redact authentication secrets in diagnostics and mask sensitive fields in configuration forms.
+
