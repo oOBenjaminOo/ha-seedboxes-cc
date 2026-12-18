@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import sys
 import types
 from datetime import date
@@ -589,3 +590,150 @@ def test_login_diagnostic_redacts_before_truncation(client_module, caplog):
     assert "person@example.com" not in diagnostic
     assert "sensitiveprefix" not in diagnostic
     assert "abcdefghijklmnopqrstuvwxyz123456" not in diagnostic
+
+
+def modern_dashboard_html(seedbox_id="80414"):
+    """Current dashboard provides productId and streams disk usage separately."""
+    return dashboard_html(seedbox_id).replace("seedboxId", "productId").replace(
+        r'\"diskspace\":100000,\"traffic\":1', ""
+    )
+
+
+def disk_event(identifier="productId", seedbox_id="80414", value=100_000_000_000):
+    """Build a disk usage event without using account data."""
+    return (
+        "data: "
+        + json.dumps(
+            {
+                identifier: seedbox_id,
+                "status": "active",
+                "data": {"type": "diskspace", "metric": "used", "value": value},
+            }
+        )
+    ).encode()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identifier", ["productId", "seedboxId"])
+async def test_dashboard_without_embedded_metrics_uses_selected_stream(
+    client_module, identifier
+):
+    """Current HTML and both stream schemas return real, correctly scaled usage."""
+    session = FakeSession(
+        FakeResponse(200, text=modern_dashboard_html()),
+        FakeResponse(
+            200,
+            url=client_module.TELEMETRY_URL,
+            lines=[
+                b'data: {"type":"connected","seedboxCount":2}',
+                disk_event(identifier, "80415", 999_000_000_000),
+                disk_event(identifier),
+            ],
+        ),
+    )
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "test-cookie")
+
+    data = (await client.async_get_data())["data"]
+
+    assert data["NAME_DISK_QUOTA_USED"] == 100
+    assert data["NAME_DISK_QUOTA_FREE"] == 900
+    assert data["NAME_DISK_QUOTA_USED_PCT"] == 10
+    assert data["NAME_NEXT_DUE"] == date(2030, 4, 2)
+    assert data["NAME_PRICE"] == 99.95
+    assert session.requests[1][2]["headers"]["Accept"] == "text/event-stream"
+    assert session.requests[1][2]["allow_redirects"] is False
+
+
+@pytest.mark.asyncio
+async def test_modern_dashboard_requires_selected_product(client_module):
+    """Another product in a successful response cannot validate this seedbox."""
+    session = FakeSession(FakeResponse(200, text=modern_dashboard_html("80415")))
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "test-cookie")
+
+    with pytest.raises(client_module.SeedboxDataError, match="selected seedbox"):
+        await client.async_get_data()
+    assert len(session.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [None, -1, "nan", "inf", True])
+async def test_invalid_stream_usage_is_not_reported_as_empty_disk(client_module, value):
+    """Missing or corrupt telemetry remains unavailable instead of becoming zero."""
+    session = FakeSession(
+        FakeResponse(200, text=modern_dashboard_html(), cookie="rotated-cookie"),
+        FakeResponse(200, lines=[disk_event(value=value)]),
+    )
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "saved-cookie")
+
+    with pytest.raises(client_module.SeedboxDataError, match="Invalid disk-space"):
+        await client.async_get_data()
+    assert client.session_cookie == "saved-cookie"
+
+
+@pytest.mark.asyncio
+async def test_stream_without_selected_usage_fails(client_module):
+    """A closed stream with only another seedbox cannot fabricate disk usage."""
+    session = FakeSession(
+        FakeResponse(200, text=modern_dashboard_html()),
+        FakeResponse(200, lines=[disk_event(seedbox_id="80415")]),
+    )
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "test-cookie")
+
+    with pytest.raises(client_module.SeedboxDataError, match="No disk-space"):
+        await client.async_get_data()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 503])
+async def test_stream_auth_and_server_failures_are_distinguished(client_module, status):
+    """Only an authentication response is eligible for credential renewal."""
+    session = FakeSession(
+        FakeResponse(200, text=modern_dashboard_html()), FakeResponse(status)
+    )
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "test-cookie")
+    error = (
+        client_module.SeedboxSessionExpiredError
+        if status == 403
+        else client_module.SeedboxDataError
+    )
+    with pytest.raises(error):
+        await client.async_get_data()
+
+
+@pytest.mark.asyncio
+async def test_modern_dashboard_cookie_rotation_is_used_for_stream(client_module):
+    """A validated dashboard rotation authenticates the following live request."""
+    session = FakeSession(
+        FakeResponse(200, text=modern_dashboard_html(), cookie="dashboard-cookie"),
+        FakeResponse(
+            200, url=client_module.TELEMETRY_URL,
+            lines=[disk_event(value=0)], cookie="stream-cookie",
+        ),
+    )
+    client = client_module.SessionCookieSeedboxClient(session, "80414", "saved-cookie")
+
+    result = await client.async_get_data()
+
+    assert result["data"]["NAME_DISK_QUOTA_USED"] == 0
+    assert session.requests[1][2]["headers"]["Cookie"] == "session_id=dashboard-cookie"
+    assert client.session_cookie == "stream-cookie"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_kind", ["cookie", "credentials"])
+async def test_current_product_identifier_is_discovered(client_module, client_kind):
+    """Both authentication modes recognize the current telemetry productId."""
+    session = FakeSession(
+        FakeResponse(
+            200, url=client_module.TELEMETRY_URL,
+            lines=[b'data: {"type":"connected","seedboxCount":1}', disk_event()],
+        )
+    )
+    if client_kind == "cookie":
+        client = client_module.SessionCookieSeedboxClient(session, None, "test-cookie")
+    else:
+        client = client_module.SeedboxClient(session, None, "account", "password")
+        client._session_cookie = "test-cookie"
+
+    assert await client._async_read_telemetry_ids() == {"80414"}
+
