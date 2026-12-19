@@ -66,6 +66,11 @@ class SeedboxBrowserVerificationRequired(SeedboxDataError):
     """Raised when browser verification prevents automatic authentication."""
 
 
+def _event_seedbox_id(event: dict[str, Any]) -> str:
+    """Accept both the original and current telemetry identifiers."""
+    return str(event.get("seedboxId") or event.get("productId") or "")
+
+
 def _nonnegative_number(value: Any) -> float | None:
     """Parse a finite, nonnegative measurement if one was supplied."""
     if isinstance(value, bool):
@@ -685,9 +690,9 @@ class SeedboxClient:
                         continue
                     if event.get("type") == "connected":
                         expected = int(event.get("seedboxCount") or 0)
-                    if event.get("seedboxId") is not None:
+                    if _event_seedbox_id(event):
                         try:
-                            ids.add(validate_seedbox_id(str(event["seedboxId"])))
+                            ids.add(validate_seedbox_id(_event_seedbox_id(event)))
                         except ValueError:
                             continue
                     if expected is not None and expected > 0 and len(ids) >= expected:
@@ -706,7 +711,7 @@ class SeedboxClient:
                 self._check_stream_response(response)
                 async for raw_line in response.content:
                     event = self._parse_sse_line(raw_line)
-                    if event is None or str(event.get("seedboxId", "")) != seedbox_id:
+                    if event is None or _event_seedbox_id(event) != seedbox_id:
                         continue
                     result["status"] = event.get("status")
                     data = event.get("data") or {}
@@ -800,7 +805,12 @@ class SessionCookieSeedboxClient:
             replacement_cookie = self._response_session_cookie(response)
             html = await response.text()
 
-        if f'\\"seedboxId\\":\\"{self._seedbox_id}\\"' not in html:
+        identity = (
+            r'\\"(?:seedboxId|productId)\\"\s*:\s*\\"'
+            + re.escape(self._seedbox_id)
+            + r'\\"'
+        )
+        if re.search(identity, html) is None:
             if self._looks_like_authentication_page(html):
                 raise SeedboxSessionExpiredError("Session cookie is invalid or expired")
             raise SeedboxDataError(
@@ -816,11 +826,14 @@ class SessionCookieSeedboxClient:
             r'\\"diskspace\\":(\d+),\\"traffic\\":(\d+)',
             html,
         )
-        if not metrics:
-            raise SeedboxDataError("No telemetry metrics found in dashboard page")
-
-        disk_used_mb = float(metrics[-1][0])
-        disk_used_gb = round(disk_used_mb / 1000, 2)
+        if metrics:
+            disk_used_mb = float(metrics[-1][0])
+            disk_used_gb = round(disk_used_mb / 1000, 2)
+        else:
+            disk_used_gb, telemetry_cookie = await self._async_read_disk_used_gb(
+                replacement_cookie
+            )
+            replacement_cookie = telemetry_cookie or replacement_cookie
         disk_free_gb = round(max(disk_size - disk_used_gb, 0), 2)
         disk_used_pct = round((disk_used_gb / disk_size) * 100, 2) if disk_size else 0
 
@@ -842,6 +855,43 @@ class SessionCookieSeedboxClient:
         if replacement_cookie is not None:
             self._session_cookie = replacement_cookie
         return result
+
+    async def _async_read_disk_used_gb(
+        self, session_cookie: str | None = None
+    ) -> tuple[float, str | None]:
+        """Read live disk usage when the dashboard no longer embeds metrics."""
+        headers = self._headers("text/event-stream")
+        if session_cookie is not None:
+            headers["Cookie"] = f"session_id={session_cookie}"
+        async with asyncio.timeout(20):
+            async with self._session.get(
+                TELEMETRY_URL, headers=headers, allow_redirects=False
+            ) as response:
+                if response.status in SESSION_EXPIRED_STATUSES:
+                    raise SeedboxSessionExpiredError(
+                        "Session cookie is invalid or expired"
+                    )
+                if response.status != 200:
+                    raise SeedboxDataError(
+                        f"Telemetry stream returned HTTP {response.status}"
+                    )
+                async for raw_line in response.content:
+                    event = SeedboxClient._parse_sse_line(raw_line)
+                    if event is None or _event_seedbox_id(event) != self._seedbox_id:
+                        continue
+                    data = event.get("data")
+                    if not isinstance(data, dict):
+                        continue
+                    if data.get("type") != "diskspace" or data.get("metric") != "used":
+                        continue
+                    used_bytes = _nonnegative_number(data.get("value"))
+                    if used_bytes is None:
+                        raise SeedboxDataError("Invalid disk-space telemetry value")
+                    return (
+                        round(used_bytes / 1_000_000_000, 2),
+                        self._response_session_cookie(response),
+                    )
+        raise SeedboxDataError("No disk-space telemetry was received")
 
     async def _async_read_telemetry_ids(self) -> set[str]:
         """Read seedbox identifiers from the authenticated SSE stream."""
@@ -871,8 +921,8 @@ class SessionCookieSeedboxClient:
                         expected = int(event.get("seedboxCount") or 0)
                         if expected == 0:
                             break
-                    if event.get("seedboxId") is not None:
-                        candidate = str(event["seedboxId"])
+                    if _event_seedbox_id(event):
+                        candidate = _event_seedbox_id(event)
                         try:
                             ids.add(validate_seedbox_id(candidate))
                         except ValueError:
@@ -898,7 +948,9 @@ class SessionCookieSeedboxClient:
             html = await response.text()
 
         normalized_html = html.replace('\\"', '"')
-        candidates = set(re.findall(r'"seedboxId"\s*:\s*"(\d+)"', normalized_html))
+        candidates = set(
+            re.findall(r'"(?:seedboxId|productId)"\s*:\s*"(\d+)"', normalized_html)
+        )
         candidates.update(re.findall(r"/dashboard/seedboxes/(\d+)", normalized_html))
         ids: set[str] = set()
         for candidate in candidates:
@@ -1116,3 +1168,4 @@ class HybridSeedboxClient:
 
 
 seedbox_client = SeedboxClient
+
